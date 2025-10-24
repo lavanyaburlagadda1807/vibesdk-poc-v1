@@ -1,26 +1,26 @@
 import { defineConfig } from 'drizzle-kit';
-// import * as dotenv from 'dotenv';
-// import * as fs from 'fs';
-// import * as path from 'path';
+import * as fs from 'fs';
+import * as path from 'path';
 
-// // Load environment variables from .dev.vars
-// const devVarsPath = path.join(__dirname, '.dev.vars');
-// if (fs.existsSync(devVarsPath)) {
-//   const devVars = fs.readFileSync(devVarsPath, 'utf-8');
-//   const parsed = dotenv.parse(devVars);
-//   Object.assign(process.env, parsed);
-// }
+// Find the local D1 database file
+const wranglerStatePath = '.wrangler/state/v3/d1/miniflare-D1DatabaseObject';
+let dbUrl = 'file:.wrangler/state/local.db';
+
+if (fs.existsSync(wranglerStatePath)) {
+	const files = fs.readdirSync(wranglerStatePath);
+	const sqliteFile = files.find(f => f.endsWith('.sqlite'));
+	if (sqliteFile) {
+		dbUrl = `file:${path.join(wranglerStatePath, sqliteFile)}`;
+	}
+}
 
 export default defineConfig({
-  schema: './worker/database/schema.ts',
-  out: './migrations',
-  dialect: 'sqlite',
-  driver: 'd1-http',
-//   dbCredentials: {
-//     accountId: process.env.CLOUDFLARE_ACCOUNT_ID!,
-//     token: process.env.CLOUDFLARE_D1_TOKEN!,
-//     databaseId: process.env.CLOUDFLARE_D1_ID!,
-//   },
-  verbose: true,
-  strict: true,
+	schema: './worker/database/schema.ts',
+	out: './migrations',
+	dialect: 'sqlite',
+	dbCredentials: {
+		url: dbUrl,
+	},
+	verbose: true,
+	strict: true,
 });

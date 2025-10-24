@@ -43,6 +43,9 @@ export enum AIModels {
     // Cerebras models
     CEREBRAS_GPT_OSS = 'cerebras/gpt-oss-120b',
     CEREBRAS_QWEN_3_CODER = 'cerebras/qwen-3-coder-480b',
+
+    // Azure OpenAI models
+    AZURE_OPENAI_GPT_4O = '[azure-openai]gpt-4o',
 }
 
 export interface ModelConfig {

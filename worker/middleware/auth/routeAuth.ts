@@ -224,17 +224,53 @@ function createForbiddenResponse(message: string): Response {
 
 /**
  * Check if user owns an app by agent/app ID
+ * For new agents (not yet in D1), checks against Durable Object state
  */
 export async function checkAppOwnership(user: AuthUser, params: Record<string, string>, env: Env): Promise<boolean> {
     try {
         const agentId = params.agentId || params.id;
         if (!agentId) {
+            logger.warn('No agentId found in params', { params });
             return false;
         }
 
         const appService = new AppService(env);
         const ownershipResult = await appService.checkAppOwnership(agentId, user.id);
-        return ownershipResult.isOwner;
+
+        if (ownershipResult.exists) {
+            logger.info('App exists in D1, ownership check result', {
+                agentId,
+                userId: user.id,
+                isOwner: ownershipResult.isOwner
+            });
+            return ownershipResult.isOwner;
+        }
+
+        // App doesn't exist in D1 yet - might be a new agent
+        // Check Durable Object state for ownership
+        try {
+            const id = env.CodeGenObject.idFromName(agentId);
+            const stub = env.CodeGenObject.get(id);
+            const response = await stub.fetch(new Request('http://internal/ownership', {
+                method: 'GET',
+                headers: { 'X-User-Id': user.id }
+            }));
+
+            if (response.ok) {
+                const data = await response.json() as { isOwner: boolean };
+                logger.info('New agent ownership check via DO', {
+                    agentId,
+                    userId: user.id,
+                    isOwner: data.isOwner
+                });
+                return data.isOwner;
+            }
+        } catch (doError) {
+            logger.warn('Failed to check DO ownership, falling back to deny', doError);
+        }
+
+        logger.warn('App not found in D1 or DO', { agentId, userId: user.id });
+        return false;
     } catch (error) {
         logger.error('Error checking app ownership', error);
         return false;

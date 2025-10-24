@@ -1053,23 +1053,42 @@ export class SimpleCodeGeneratorAgent extends Agent<Env, CodeGenState> {
      * Used by WebSocket to provide configuration info to frontend
      */
     async getModelConfigsInfo() {
-        const userId = this.state.inferenceContext.userId;
+        const userId = this.state.inferenceContext?.userId;
+
+        // Transform agent config to frontend interface
+        const agents = Object.entries(AGENT_CONFIG).map(([key, config]) => ({
+            key,
+            name: config.name,
+            description: config.description
+        }));
+
         if (!userId) {
-            throw new Error('No user session available for model configurations');
+            this.logger().warn('No userId in inference context, returning default configs only');
+            // Return default configurations only
+            const defaultConfigs: Record<string, any> = {};
+            for (const [actionKey, config] of Object.entries(AGENT_CONFIG)) {
+                defaultConfigs[actionKey] = {
+                    name: config.name,
+                    max_tokens: config.max_tokens,
+                    temperature: config.temperature,
+                    reasoning_effort: config.reasoning_effort,
+                    fallbackModel: config.fallbackModel,
+                    isUserOverride: false
+                };
+            }
+
+            return {
+                agents,
+                userConfigs: {},
+                defaultConfigs
+            };
         }
 
         try {
             const modelConfigService = new ModelConfigService(this.env);
-            
+
             // Get all user configs
             const userConfigsRecord = await modelConfigService.getUserModelConfigs(userId);
-            
-            // Transform to match frontend interface
-            const agents = Object.entries(AGENT_CONFIG).map(([key, config]) => ({
-                key,
-                name: config.name,
-                description: config.description
-            }));
 
             const userConfigs: Record<string, any> = {};
             const defaultConfigs: Record<string, any> = {};
@@ -2060,6 +2079,33 @@ export class SimpleCodeGeneratorAgent extends Agent<Env, CodeGenState> {
     async fetch(request: Request): Promise<Response> {
         const url = new URL(request.url);
         const pathname = url.pathname;
+
+        // Handle ownership check for auth middleware
+        if (pathname === '/ownership') {
+            const userId = request.headers.get('X-User-Id');
+            if (!userId) {
+                return new Response(JSON.stringify({ isOwner: false }), {
+                    status: 400,
+                    headers: { 'Content-Type': 'application/json' }
+                });
+            }
+
+            const stateUserId = this.state?.inferenceContext?.userId;
+            const isOwner = stateUserId === userId;
+
+            this.logger().info('Ownership check', {
+                requestUserId: userId,
+                stateUserId,
+                isOwner,
+                hasState: !!this.state,
+                hasInferenceContext: !!this.state?.inferenceContext
+            });
+
+            return new Response(JSON.stringify({ isOwner }), {
+                status: 200,
+                headers: { 'Content-Type': 'application/json' }
+            });
+        }
 
         // Handle internal webhook requests
         if (pathname.startsWith('/webhook/')) {
